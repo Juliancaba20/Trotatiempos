@@ -1,0 +1,4 @@
+{"name":"trotatiempo","private":true,"version":"0.1.0","type":"module",
+"scripts":{"dev":"vite","build":"vite build","test":"node --test","app":"tauri dev","instalador":"tauri build"},
+"dependencies":{"maplibre-gl":"6.22.0","@tauri-apps/plugin-sql":"^2","svelte":"^5"},
+"devDependencies":{"vite":"^7","@sveltejs/vite-plugin-svelte":"^6","@tauri-apps/cli":"^2"}}
