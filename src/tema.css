@@ -1,0 +1,13 @@
+/* Tokens de diseño */
+:root{--tinta:#14324a;--papel:#f6f1e3;--carta:#fffdf6;--celeste:#74acdf;--sol:#f2b705;--arcilla:#b4531f;--r:14px;--s:8px;--sombra:0 6px 20px #14324a22;--titulo:Georgia,'Times New Roman',serif;--texto:'Segoe UI',system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root{--tinta:#e9eef2;--papel:#0f1e2b;--carta:#172c3d;--sombra:0 6px 20px #0006}}
+body{margin:0;font-family:var(--texto);background:var(--papel);color:var(--tinta)}
+button,select,input{font:inherit;color:inherit;background:var(--carta);border:1px solid #14324a55;border-radius:var(--s);padding:10px 16px}
+button{cursor:pointer;transition:transform .15s,box-shadow .15s}
+button:hover:not(:disabled){transform:translateY(-2px);box-shadow:var(--sombra)}
+button:active:not(:disabled){transform:none}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--sol);outline-offset:2px}
+h1,h2,h3{font-family:var(--titulo);margin:0}
+.rotulo{font-size:11px;background:#fff;color:#14324a;padding:1px 6px;border-radius:6px;box-shadow:var(--sombra);pointer-events:none}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}

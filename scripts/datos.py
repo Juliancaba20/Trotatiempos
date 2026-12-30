@@ -2,7 +2,7 @@ import json,re,unicodedata,urllib.request
 R='https://raw.githubusercontent.com/'; N=R+'nvkelso/natural-earth-vector/master/geojson/'
 get=lambda u:json.load(urllib.request.urlopen(u))['features']
 key=lambda s:re.sub('[^a-z0-9]','',unicodedata.normalize('NFD',s or'').encode('ascii','ignore').decode().lower())
-rnd=lambda c:round(c,3) if isinstance(c,(int,float)) else [rnd(x) for x in c]
+rnd=lambda c:round(c,5) if isinstance(c,(int,float)) else [rnd(x) for x in c]
 multi=lambda g:g['coordinates'] if g['type']=='MultiPolygon' else [g['coordinates']]
 feat=lambda i,g:{'type':'Feature','properties':{'id':i},'geometry':{'type':g['type'],'coordinates':rnd(g['coordinates'])}}
 pt=lambda x,y:{'type':'Point','coordinates':[x,y]}
@@ -26,6 +26,7 @@ paises['Argentina']={'type':'MultiPolygon','coordinates':multi(paises['Argentina
 save('provincias',prov); save('paises',paises); save('fronteras',{**prov,**{p:paises[p] for p in P5}})
 juego('provincias','Provincias','¿Qué provincia está resaltada?','provincias',[(n,[n]+ALIAS.get(n,[])) for n in P])
 juego('capitales','Capitales','¿Cuál es la capital de la provincia resaltada?','provincias',[(n,[c]+([CORTO[n]] if n in CORTO else [])) for n,c in P.items() if c])
+import shapely
 from shapely.geometry import shape,mapping
 from shapely.ops import unary_union
 local=lambda n:json.load(open(f'datos/{n}.geojson'))['features']
@@ -35,9 +36,14 @@ def limpio(g): g=mapping(g); return {'type':g['type'],'coordinates':red(json.loa
 dep={}
 for f in local('departamentos'):
     q=f['properties']; dep.setdefault(COD[q['in1'][:2]],{})[q['nam']]=f['geometry']
-oficial={p:unary_union([shape(g).buffer(0) for g in d.values()]).buffer(.01).buffer(-.01).simplify(.01) for p,d in dep.items()}
+oficial={p:shapely.coverage_union_all([shape(g) for g in d.values()]) for p,d in dep.items()}
 assert len(oficial)==24
 po={p:limpio(g) for p,g in oficial.items()}
+argentina=unary_union(list(oficial.values()))
+# Los vecinos se recortan contra el límite del IGN para que no haya franjas ni superposiciones.
+for f in get(N+'ne_10m_admin_0_countries.geojson'):
+    c=ISO.get(f['properties']['ADM0_A3'])
+    if c in P5: paises[c]=limpio(shape(f['geometry']).buffer(0).simplify(.01).difference(argentina))
 save('provincias',po); save('fronteras',{**po,**{p:paises[p] for p in P5}})
 paises['Argentina']=limpio(unary_union(list(oficial.values()))); save('paises',paises)
 for i,(p,d) in enumerate(sorted(dep.items())):
@@ -65,7 +71,7 @@ BONITO={key(w):w for w in ['Agronomía','Constitución','Núñez','San Nicolás'
 BONITO.update({'boca':'La Boca','paternal':'La Paternal','nunez':'Núñez'})
 bar={}
 for f in local('barrios'):
-    n=f['properties']['BARRIO']; bar[BONITO.get(key(n),n.title().replace(' Del ',' del '))]=f['geometry']
+    n=f['properties']['nombre']; bar[BONITO.get(key(n),n.title().replace(' Del ',' del '))]=f['geometry']
 save('barrios',bar)
 juego('barrios','Barrios porteños','¿Qué barrio está resaltado?','barrios',[(n,[n]+([n[3:]] if n.startswith('La ') else [])+(['Villa General Mitre'] if 'Gral' in n else [])) for n in bar])
 pop=get(N+'ne_10m_populated_places_simple.geojson')
@@ -83,13 +89,14 @@ def ciudades(filtro,n):
     l=sorted([f for f in pop if filtro(f['properties']) and f['properties']['name'] not in ('Yacuíba','Doctor Pedro P. Peña')],key=lambda f:-f['properties']['pop_max'])[:n]
     return {f['properties']['name']:f['geometry'] for f in l}
 nom_borde=lambda f:f['properties'].get('name') in ('Paraná','Uruguay','Paraguay','Pilcomayo','Iguazu','Iguaçu')
+cerca=argentina.buffer(.3)
 def lineas(archivo,nombres):
     d={}
     for f in get(N+archivo):
         g=f['geometry']; n=key(f['properties'].get('name'))
         if not g: continue
         c=json.dumps(g['coordinates']); xy=re.findall(r'\[(-?[\d.]+), (-?[\d.]+)',c)
-        if not (any if nom_borde(f) else all)(-74<float(x)<-53 and -56<float(y)<-21 for x,y in xy): continue
+        if not shape(g).intersects(cerca): continue
         for nom in nombres:
             if n in (key(nom),'lago'+key(nom),'lake'+key(nom)):
                 poly='Polygon' in g['type']
@@ -116,11 +123,34 @@ def limite(provs,otros,caja):
 agua['Paraguay']=limite(['Formosa','Chaco'],['PRY'],(-59,-57.4,-27.4,-25.1))
 agua['Iguazú']=limite(['Misiones'],['BRA'],(-54.65,-53.8,-25.75,-25.4))
 agua.pop('Iguazu',None)
+from shapely.ops import linemerge
+for k,g in agua.items():
+    if g['type']=='MultiLineString': agua[k]=mapping(linemerge(g['coordinates']))
+    agua[k]=json.loads(json.dumps(agua[k]))
 save('agua',agua); juego('agua','Ríos y lagos','¿Qué río o lago está resaltado?','agua',[(n,[n]) for n in agua])
 for id,t,c,s in [('relieve','Relieve','¿Qué cerro o volcán está marcado?','Aconcagua,-70.01,-32.65;Ojos del Salado,-68.54,-27.11;Monte Pissis,-68.8,-27.75;Mercedario,-70.11,-31.98;Tupungato,-69.77,-33.36;Domuyo,-70.43,-36.64;Lanín,-71.5,-39.64;Fitz Roy,-73.04,-49.27;Champaquí,-64.95,-31.98;Llullaillaco,-68.54,-24.72;Nevado de Cachi,-66.38,-24.94;Bonete,-68.76,-28.02;Famatina,-67.8,-29.0;Chañi,-65.7,-24.06;Tronador,-71.89,-41.16;Payún Matrú,-69.2,-36.42'),
  ('parques','Parques nacionales','¿Qué parque nacional está marcado?','Iguazú,-54.3,-25.65;Los Glaciares,-73.1,-50.0;Nahuel Huapi,-71.5,-41.0;Talampaya,-67.9,-29.8;El Palmar,-58.3,-31.85;Calilegua,-64.85,-23.65;Los Alerces,-71.75,-42.8;Lihué Calel,-65.6,-38.0;Iberá,-57.2,-28.2;Tierra del Fuego,-68.5,-54.8;El Leoncito,-69.3,-31.8;Los Cardones,-65.9,-25.2;Sierra de las Quijadas,-67.0,-32.5;Pre-Delta,-60.65,-32.15;Copo,-61.9,-25.9;Chaco,-59.6,-26.85;Baritú,-64.65,-22.55;El Rey,-64.65,-24.7;Río Pilcomayo,-58.2,-25.05;Monte León,-68.95,-50.3;Perito Moreno,-72.1,-47.9;Laguna Blanca,-70.35,-39.05;Los Arrayanes,-71.65,-40.83;Lago Puelo,-71.65,-42.15;San Guillermo,-69.35,-29.1;Campos del Tuyú,-56.85,-36.35;Mburucuyá,-58.1,-28.02;Quebrada del Condorito,-64.75,-31.65;Patagonia,-71.9,-46.95;El Impenetrable,-61.1,-25.0;Ansenuza,-62.7,-30.6;Aconquija,-65.9,-27.2;Traslasierra,-65.3,-31.2')]:
     d={a:pt(float(x),float(y)) for a,x,y in (v.split(',') for v in s.split(';'))}
     save(id,d); juego(id,t,c,id,[(n,[n]) for n in d])
+cer=[f for f in local('cerros') if f['properties']['gna'] in ('Cerro','Volcán','Nevado','Monte','Pico') and f['geometry']['coordinates'][1]>-55.2]
+json.dump({'type':'FeatureCollection','features':[feat(f['properties']['fna'],f['geometry']) for f in cer if f['properties']['fna']]},open('public/cerros.json','w'),ensure_ascii=False,separators=(',',':'))
+relieve=json.load(open('public/relieve.json'))['features']; sin=[]
+for f in relieve:
+    n=f['properties']['id']; x,y=f['geometry']['coordinates']
+    d=lambda c:(c['geometry']['coordinates'][0]-x)**2+(c['geometry']['coordinates'][1]-y)**2
+    EQ={'Fitz Roy':'Monte Fitz Roy o Chaltén','Llullaillaco':'Cerro de Llullaillaco','Bonete':'Cerro Bonete Chico','Chañi':'Nevado de Chañi'}
+    c=[c for c in cer if (key(n) in (key(c['properties']['nam']),key(c['properties']['fna'])) or c['properties']['fna']==EQ.get(n)) and d(c)<1]
+    if c: f['geometry']=min(c,key=d)['geometry']
+    else: sin.append(n)
+save('relieve',{f['properties']['id']:f['geometry'] for f in relieve})
+pn={}
+for f in local('areas'):
+    q=f['properties']; g=q['gna'] or ''
+    if 'Parque Nacional' in g or 'Parque y Reserva Nacional' in g: pn.setdefault(q['nam'].strip(),[]).append(shape(f['geometry']).buffer(0))
+save('parques',{n:limpio(unary_union(g)) for n,g in pn.items()})
+J[:]=[j for j in J if j['id']!='parques']
+juego('parques','Parques nacionales','¿Qué parque nacional está resaltado?','parques',[(n,[n]) for n in pn])
+print('cerros',len(cer),'sin coincidencia',sin,'parques',len(pn),list(pn))
 V='Países limítrofes'
 juego('vecinos','Países','¿Qué país está resaltado?','paises',[(n,[n]) for n in P5],V)
 juego('capvec','Capitales vecinas','¿Cuál es la capital del país resaltado?','paises',list(zip(P5,[['Santiago','Santiago de Chile'],['Sucre','La Paz'],['Asunción'],['Brasilia'],['Montevideo']])),V)
